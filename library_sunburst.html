@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FSCIRE Library Topography — Three-Level Classification</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1a1208;
+    --parchment: #f7f1e3;
+    --gold: #b8860b;
+    --warm-grey: #7a6f5e;
+    --border: rgba(184,134,11,0.2);
+    --pending: #d4cfc6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--parchment);
+    font-family: 'Cormorant Garamond', serif;
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page { position: relative; z-index: 1; width: 100%; max-width: 1100px; padding: 40px 32px; }
+
+  header { text-align: center; margin-bottom: 36px; }
+  .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.25em;
+    color: var(--gold); text-transform: uppercase; margin-bottom: 10px;
+  }
+  h1 { font-size: clamp(22px,3.5vw,40px); font-weight: 300; line-height: 1.15; }
+  h1 em { font-style: italic; color: var(--gold); }
+  .subtitle { font-size: 15px; color: var(--warm-grey); font-style: italic; margin-top: 8px; }
+  .rule { width: 60px; height: 1px; background: var(--gold); opacity: 0.4; margin: 16px auto 0; }
+
+  /* Legend */
+  .legend-row {
+    display: flex; gap: 28px; justify-content: center;
+    margin-bottom: 28px; flex-wrap: wrap;
+  }
+  .legend-item { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--warm-grey); }
+  .legend-swatch { width: 14px; height: 14px; border-radius: 2px; flex-shrink: 0; }
+
+  /* Level labels */
+  .level-labels {
+    display: flex; justify-content: center; gap: 0;
+    margin-bottom: 8px;
+  }
+  .level-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.15em;
+    color: var(--warm-grey); text-transform: uppercase;
+    text-align: center;
+  }
+
+  /* Chart + info layout */
+  .chart-area {
+    display: flex; align-items: flex-start; gap: 32px; justify-content: center;
+  }
+
+  #chart-wrap { position: relative; flex-shrink: 0; }
+  #sunburst { display: block; }
+
+  /* Center label */
+  .center-label {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center; pointer-events: none;
+    width: 130px;
+  }
+  .center-label .cl-name {
+    font-size: 14px; font-weight: 400; line-height: 1.3;
+    color: var(--ink);
+  }
+  .center-label .cl-count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px; color: var(--gold);
+    margin-top: 4px;
+  }
+  .center-label .cl-level {
+    font-size: 11px; color: var(--warm-grey);
+    font-style: italic; margin-top: 2px;
+  }
+  .center-label .cl-default {
+    font-size: 13px; color: var(--warm-grey);
+    font-style: italic; line-height: 1.4;
+  }
+
+  /* Info panel */
+  .info-panel {
+    width: 280px; flex-shrink: 0;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.5);
+    padding: 22px;
+    min-height: 200px;
+  }
+  .info-panel .ip-eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 0.2em;
+    color: var(--gold); text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .ip-name { font-size: 17px; font-weight: 400; line-height: 1.3; margin-bottom: 6px; }
+  .ip-level {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--warm-grey);
+    text-transform: uppercase; letter-spacing: 0.15em;
+    margin-bottom: 10px;
+  }
+  .ip-count { font-size: 28px; font-weight: 300; color: var(--gold); line-height: 1; }
+  .ip-count span { font-size: 13px; color: var(--warm-grey); font-style: italic; }
+  .ip-pending { font-style: italic; color: var(--warm-grey); font-size: 14px; }
+  .ip-children { margin-top: 14px; }
+  .ip-children-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; color: var(--warm-grey);
+    text-transform: uppercase; letter-spacing: 0.15em;
+    margin-bottom: 6px;
+  }
+  .ip-child {
+    font-size: 12px; color: var(--ink);
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between;
+    line-height: 1.3;
+  }
+  .ip-child .ch-count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--warm-grey);
+    flex-shrink: 0; margin-left: 8px;
+  }
+  .ip-default { font-style: italic; color: var(--warm-grey); font-size: 14px; line-height: 1.5; }
+
+  .footnote {
+    margin-top: 28px; text-align: center;
+    font-size: 12px; font-style: italic;
+    color: var(--warm-grey);
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+  }
+
+  path { cursor: pointer; transition: opacity 0.15s; }
+  path:hover { opacity: 0.82; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div class="eyebrow">FSCIRE — Fondazione per le Scienze Religiose</div>
+    <h1>Islamic Library <em>Topography</em><br>Three-Level Classification Structure</h1>
+    <p class="subtitle">Hover or click any segment to explore. Outer ring = Micro · Middle ring = Mid · Inner ring = Macro</p>
+    <div class="rule"></div>
+  </header>
+
+  <div class="legend-row">
+    <div class="legend-item"><div class="legend-swatch" style="background:#8b3a1a"></div>Qurʾān & Exegesis</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#2a6b6b"></div>Ḥadīṯ & Biography</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#b8860b"></div>Šarīʿa & Law</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#4a6741"></div>Theology & Sufism</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#5a4a8a"></div>Philosophy & History</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#6b5a2a"></div>Languages & Other</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#c8c0b4; border: 1px solid #aaa"></div>Pending documentation</div>
+  </div>
+
+  <div class="chart-area">
+    <div id="chart-wrap">
+      <svg id="sunburst"></svg>
+      <div class="center-label" id="centerLabel">
+        <div class="cl-default">Hover a segment<br>to explore</div>
+      </div>
+    </div>
+
+    <div class="info-panel" id="infoPanel">
+      <div class="ip-eyebrow">Selected Node</div>
+      <div class="ip-default">Click or hover any segment to see details about that classification level and its contents.</div>
+    </div>
+  </div>
+
+  <p class="footnote">
+    Categories 1–5 fully documented (Instruments, Qurʾān, Tafsīr, Ḥadīṯ, Šarīʿa). Categories 6–18 structural outlines only — item counts pending.
+    Inner ring = Macro (18 categories) · Middle ring = Mid (subcategory groups) · Outer ring = Micro (individual entries with counts).
+  </p>
+</div>
+
+<script>
+// ── FULL DATASET ──────────────────────────────────────────────────────────────
+const data = {
+  name: "FSCIRE Library", value: 0, level: "root",
+  children: [
+    {
+      name: "Instruments & Consultation", id: 1, color: "#6b5a2a", pending: false,
+      children: [
+        { name: "Sacred & Primary Texts", mid: "1-1⟷8", pending: false, children: [
+          { name: "Qurʾān editions", code:"1-1", value: 7 },
+          { name: "Qurʾān translations", code:"1-2", value: 73 },
+          { name: "Jewish Bible & Talmud", code:"1-3", value: 6 },
+          { name: "Christian Bible", code:"1-4", value: 9 },
+          { name: "Sacred texts other religions", code:"1-5", value: 1 },
+          { name: "Primary source collections", code:"1-6", value: 3 },
+          { name: "General history handbooks", code:"1-7", value: 2 },
+          { name: "Handbooks on Islam", code:"1-8", value: 178 },
+        ]},
+        { name: "Reference Works", mid: "1-10⟷22", pending: false, children: [
+          { name: "Library catalogues", code:"1-10", value: 8 },
+          { name: "General encyclopaedias", code:"1-11", value: 21 },
+          { name: "Historical encyclopaedias", code:"1-12", value: 72 },
+          { name: "Religious encyclopaedias", code:"1-13", value: 10 },
+          { name: "Islamic encyclopaedias", code:"1-14", value: 80 },
+          { name: "General studies on religions", code:"1-15", value: 27 },
+          { name: "Historical atlases", code:"1-16", value: 6 },
+          { name: "Religious atlases", code:"1-17", value: 7 },
+          { name: "Islamic atlases", code:"1-18", value: 3 },
+          { name: "Bio-bibliographical sources", code:"1-19", value: 308 },
+          { name: "Dictionaries", code:"1-20", value: 111 },
+          { name: "Miscellany on Islam", code:"1-21", value: 146 },
+        ]},
+      ]
+    },
+    {
+      name: "Qurʾān", id: 2, color: "#8b3a1a", pending: false,
+      children: [
+        { name: "Manuscripts & Instruments", mid: "2-1⟷3", pending: false, children: [
+          { name: "Reproductions of manuscripts", code:"2-1", value: 6 },
+          { name: "Instruments & concordances", code:"2-2", value: 15 },
+          { name: "General Qurʾānic Studies", code:"2-3", value: 256 },
+        ]},
+        { name: "Language in the Qurʾān", mid: "2-10⟷11", pending: true, children: [
+          { name: "Language studies (pending)", code:"2-10⟷11", value: 0, pending: true },
+        ]},
+        { name: "Vocabulary & Recitation", mid: "2-20⟷23", pending: true, children: [
+          { name: "Vocabulary & recitation (pending)", code:"2-20⟷23", value: 0, pending: true },
+        ]},
+      ]
+    },
+    {
+      name: "Qurʾānic Exegesis (Tafsīr)", id: 3, color: "#a04020", pending: false,
+      children: [
+        { name: "Tafsīr-s", mid: "3-1⟷3", pending: false, children: [
+          { name: "Sunni tafsīr-s", code:"3-1", value: 184 },
+          { name: "Shia tafsīr-s (imāmī)", code:"3-2", value: 37 },
+          { name: "Tafsīr-s other schools", code:"3-3", value: 0, pending: true },
+        ]},
+        { name: "Studies about Tafsīr-s", mid: "3-10⟷13", pending: false, children: [
+          { name: "Studies — Sunni", code:"3-10", value: 122 },
+          { name: "Studies — Shia (imāmī)", code:"3-11", value: 25 },
+          { name: "Studies — other schools", code:"3-12", value: 6 },
+          { name: "General studies on Tafsīr", code:"3-13", value: 0, pending: true },
+        ]},
+        { name: "Auxiliary Qurʾānic Sciences", mid: "3-20⟷25", pending: false, children: [
+          { name: "Qurʾānic qirāʾāt", code:"3-20", value: 88 },
+          { name: "Asbāb al-nuzūl", code:"3-21", value: 15 },
+          { name: "Isrāʾīliyyāt", code:"3-22", value: 6 },
+          { name: "Al-Nāsiḫ wa-al-mansūḫ", code:"3-23", value: 15 },
+          { name: "Chronology of surahs", code:"3-24", value: 4 },
+          { name: "Iʿǧāz al-Qurʾān", code:"3-25", value: 0, pending: true },
+        ]},
+        { name: "Studies on Qurʾānic Themes", mid: "3-30⟷44", pending: false, children: [
+          { name: "The nature of God", code:"3-30", value: 2 },
+          { name: "Good and evil", code:"3-31", value: 10 },
+          { name: "Man in the Qurʾān", code:"3-32", value: 9 },
+          { name: "Women condition", code:"3-33", value: 10 },
+          { name: "Angels and demons", code:"3-34", value: 8 },
+          { name: "Ibrahim in the Qurʾān", code:"3-35", value: 4 },
+          { name: "Jesus", code:"3-36", value: 24 },
+          { name: "Maryam", code:"3-37", value: 7 },
+          { name: "Moses", code:"3-38", value: 9 },
+          { name: "Prophets in the Qurʾān", code:"3-39", value: 47 },
+          { name: "Other Qurʾānic figures", code:"3-40", value: 3 },
+          { name: "Single surahs / verses", code:"3-41", value: 64 },
+          { name: "Groups of surahs / verses", code:"3-42", value: 64 },
+          { name: "Clear & ambiguous verses", code:"3-43", value: 7 },
+          { name: "Other Qurʾānic themes", code:"3-44", value: 29 },
+        ]},
+        { name: "Other Divine Books", mid: "3-50⟷52", pending: false, children: [
+          { name: "Torah, Zabūr & Scrolls", code:"3-51", value: 0, pending: true },
+          { name: "Gospels & Book of John", code:"3-52", value: 0, pending: true },
+        ]},
+      ]
+    },
+    {
+      name: "Ḥadīṯ & Prophet's Biography", id: 4, color: "#2a6b6b", pending: false,
+      children: [
+        { name: "Collections", mid: "4-1⟷2", pending: false, children: [
+          { name: "Sunni collections", code:"4-1", value: 192 },
+          { name: "Shia collections", code:"4-2", value: 63 },
+        ]},
+        { name: "Ḥadīṯ Studies", mid: "4-10⟷12", pending: true, children: [
+          { name: "Ḥadīṯ studies (pending)", code:"4-10⟷12", value: 0, pending: true },
+        ]},
+        { name: "Al-Sīrah al-Nabawiyah", mid: "4-20⟷25", pending: false, children: [
+          { name: "Biography (western languages)", code:"4-20", value: 60 },
+          { name: "Sunni biography", code:"4-21", value: 101 },
+          { name: "Shia biography", code:"4-22", value: 13 },
+          { name: "Biographies of Prophet's family", code:"4-23", value: 56 },
+          { name: "Studies on Prophet & family", code:"4-24", value: 148 },
+          { name: "Biographies of Companions", code:"4-25", value: 0, pending: true },
+        ]},
+      ]
+    },
+    {
+      name: "Šarīʿa & Islamic Jurisprudence", id: 5, color: "#b8860b", pending: false,
+      children: [
+        { name: "Classical Schools", mid: "5-1⟷12", pending: true, children: [
+          { name: "Classical schools (pending)", code:"5-1⟷12", value: 0, pending: true },
+        ]},
+        { name: "Al-ʿIbādāt", mid: "5-20⟷26", pending: false, children: [
+          { name: "General works on ʿibādāt", code:"5-20", value: 24 },
+          { name: "Šahādah", code:"5-21", value: 1 },
+          { name: "Preaching & prayer", code:"5-22", value: 42 },
+          { name: "Alms-tax", code:"5-23", value: 10 },
+          { name: "Fast", code:"5-24", value: 12 },
+          { name: "Ḥaǧǧ & other pilgrimages", code:"5-25", value: 37 },
+          { name: "Food and drink", code:"5-26", value: 0, pending: true },
+        ]},
+        { name: "Personal Law — Sunni", mid: "5-30⟷34", pending: false, children: [
+          { name: "General works (classical)", code:"5-30", value: 15 },
+          { name: "Heritage", code:"5-31", value: 11 },
+          { name: "Filiation / orphans", code:"5-32", value: 6 },
+          { name: "Marriage & dissolution", code:"5-33", value: 24 },
+          { name: "Family / polygamy", code:"5-34", value: 0, pending: true },
+        ]},
+        { name: "Personal Law — Shia", mid: "5-40⟷45", pending: false, children: [
+          { name: "General works", code:"5-40", value: 3 },
+          { name: "Heritage", code:"5-41", value: 4 },
+          { name: "Filiation / orphans", code:"5-42", value: 1 },
+          { name: "Marriage & dissolution", code:"5-43", value: 5 },
+          { name: "Family / polygamy", code:"5-44", value: 5 },
+          { name: "Other Shiʿi schools", code:"5-45", value: 0, pending: true },
+        ]},
+        { name: "Personal Law — Modern", mid: "5-50⟷57", pending: false, children: [
+          { name: "Arab-speaking region", code:"5-50", value: 32 },
+          { name: "Ottoman Empire", code:"5-51", value: 2 },
+          { name: "Iran", code:"5-52", value: 1 },
+          { name: "Central Asia", code:"5-53", value: 0, pending: true },
+          { name: "Southeast Asia & Far East", code:"5-54", value: 6 },
+          { name: "Africa", code:"5-55", value: 2 },
+          { name: "Turkish Republic", code:"5-56", value: 0, pending: true },
+          { name: "General modern personal law", code:"5-57", value: 0, pending: true },
+        ]},
+        { name: "History of Islamic Law", mid: "5-60⟷61", pending: false, children: [
+          { name: "History of Islamic law / today", code:"5-60", value: 99 },
+          { name: "Comparative law", code:"5-61", value: 0, pending: true },
+        ]},
+        { name: "Classical Criminal Law", mid: "5-70⟷76", pending: false, children: [
+          { name: "General works", code:"5-70", value: 12 },
+          { name: "Heresy & apostasy (riddah)", code:"5-71", value: 3 },
+          { name: "Illicit sexual acts (zinā)", code:"5-72", value: 2 },
+          { name: "Murder (qatl)", code:"5-73", value: 1 },
+          { name: "Intoxicants", code:"5-74", value: 5 },
+          { name: "Discretionary punishments", code:"5-75", value: 1 },
+          { name: "Slaves", code:"5-76", value: 0, pending: true },
+        ]},
+        { name: "Modern Criminal Law", mid: "5-80⟷82", pending: true, children: [
+          { name: "Codes", code:"5-80", value: 0, pending: true },
+          { name: "Studies — modern criminal law", code:"5-81", value: 0, pending: true },
+        ]},
+        { name: "Classic Business Law", mid: "5-90⟷93", pending: false, children: [
+          { name: "General works", code:"5-90", value: 12 },
+          { name: "Buying, selling & contracts", code:"5-91", value: 8 },
+          { name: "Loans & usury", code:"5-92", value: 9 },
+          { name: "Taxes (ḫarāǧ, ǧizya…)", code:"5-93", value: 0, pending: true },
+        ]},
+        { name: "Modern Business Law", mid: "5-100⟷102", pending: false, children: [
+          { name: "Arab-speaking region", code:"5-100", value: 2 },
+          { name: "Other Muslim countries", code:"5-101", value: 0, pending: true },
+          { name: "Trade — Modern studies", code:"5-102", value: 0, pending: true },
+        ]},
+        { name: "Iǧtihād & Taqlīd", mid: "5-110", pending: true, children: [
+          { name: "The debate (pending)", code:"5-110", value: 0, pending: true },
+        ]},
+        { name: "Governance & Public Law", mid: "5-120⟷129", pending: false, children: [
+          { name: "General works", code:"5-120", value: 29 },
+          { name: "Ordering good, forbidding evil", code:"5-121", value: 1 },
+          { name: "Ǧihād", code:"5-122", value: 42 },
+          { name: "Caliphate — classical theories", code:"5-123", value: 58 },
+          { name: "Caliphate — modern theories", code:"5-124", value: 12 },
+          { name: "Dār al-Islām & dār al-ḥarb", code:"5-125", value: 8 },
+          { name: "Ḏimmīs", code:"5-126", value: 13 },
+          { name: "Justice — classical", code:"5-127", value: 25 },
+          { name: "Justice — modern", code:"5-128", value: 25 },
+          { name: "Constitutions", code:"5-129", value: 0, pending: true },
+        ]},
+        { name: "Aḥkām", mid: "5-130", pending: true, children: [
+          { name: "Ethical & Legal Principles (pending)", code:"5-130", value: 0, pending: true },
+        ]},
+        { name: "Classical fatāwā", mid: "5-140⟷143", pending: false, children: [
+          { name: "Sunni fatāwā", code:"5-140", value: 37 },
+          { name: "Shia fatāwā", code:"5-141", value: 3 },
+          { name: "Other schools", code:"5-142", value: 1 },
+          { name: "Studies on classical fatāwā", code:"5-143", value: 0, pending: true },
+        ]},
+        { name: "Modern & Contemporary fatāwā", mid: "5-150⟷158", pending: false, children: [
+          { name: "Sunni fatāwā", code:"5-150", value: 15 },
+          { name: "Shia fatāwā", code:"5-151", value: 2 },
+          { name: "Other schools", code:"5-152", value: 1 },
+          { name: "Studies — modern fatāwā", code:"5-153", value: 0, pending: true },
+        ]},
+        { name: "International Law", mid: "5-160⟷163", pending: false, children: [
+          { name: "Islam & international law", code:"5-160", value: 6 },
+          { name: "Human rights", code:"5-161", value: 35 },
+          { name: "Šarīʿa in non-Muslim countries", code:"5-162", value: 17 },
+          { name: "Codes of Muslim countries", code:"5-163", value: 0, pending: true },
+        ]},
+      ]
+    },
+    { name: "Theology / Kalām", id: 6, color: "#4a5a8a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Sufism / Taṣawwuf", id: 7, color: "#4a6741", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Other Muslim Schools", id: 8, color: "#5a4a7a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Philosophy & Sciences", id: 9, color: "#5a4a8a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "History of Islamic Societies", id: 10, color: "#6b5a4a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Social Sciences", id: 11, color: "#4a6b5a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Auxiliary Sciences", id: 12, color: "#7a6b3a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Grammar, Philology & Literature", id: 13, color: "#5a6b4a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Islam & Other Religions", id: 14, color: "#7a4a4a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Christianity, Judaism & Others", id: 15, color: "#6a5a7a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Private Donations", id: 16, color: "#8a7a6a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "FSCIRE", id: 17, color: "#7a8a6a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+    { name: "Periodicals", id: 18, color: "#6a7a8a", pending: true, children: [
+      { name: "Pending documentation", mid: "—", pending: true, children: [
+        { name: "Pending", code: "—", value: 1, pending: true }
+      ]}
+    ]},
+  ]
+};
+
+// ── SUNBURST ──────────────────────────────────────────────────────────────────
+const size = Math.min(window.innerWidth * 0.52, 560);
+const radius = size / 2;
+
+const svg = d3.select('#sunburst')
+  .attr('width', size).attr('height', size);
+
+const g = svg.append('g').attr('transform', `translate(${radius},${radius})`);
+
+const partition = d3.partition().size([2 * Math.PI, radius]);
+
+// Assign values: for pending leaves use 1 to give equal visual weight
+function assignValues(node) {
+  if (!node.children) {
+    return node.value || 1;
+  }
+  let sum = 0;
+  node.children.forEach(c => { sum += assignValues(c); });
+  node.value = sum;
+  return sum;
+}
+assignValues(data);
+
+const root = d3.hierarchy(data)
+  .sum(d => d.children ? 0 : (d.value || 1))
+  .sort((a, b) => b.value - a.value);
+
+partition(root);
+
+// Color logic
+function getColor(d) {
+  if (d.depth === 0) return 'none';
+  let ancestor = d;
+  while (ancestor.depth > 1) ancestor = ancestor.parent;
+  const base = ancestor.data.color || '#888';
+  const isPending = d.data.pending || ancestor.data.pending;
+  if (isPending) return '#c8c0b4';
+  if (d.depth === 1) return base;
+  if (d.depth === 2) return d3.color(base) ? d3.color(base).brighter(0.4).formatHex() : base;
+  if (d.depth === 3) return d3.color(base) ? d3.color(base).brighter(0.9).formatHex() : base;
+  return base;
+}
+
+// Arc generator — leave gap in center for label
+const arc = d3.arc()
+  .startAngle(d => d.x0)
+  .endAngle(d => d.x1)
+  .padAngle(d => Math.min((d.x1 - d.x0) / 2, 0.008))
+  .padRadius(radius / 2)
+  .innerRadius(d => {
+    if (d.depth === 1) return radius * 0.22;
+    if (d.depth === 2) return radius * 0.48;
+    return radius * 0.68;
+  })
+  .outerRadius(d => {
+    if (d.depth === 1) return radius * 0.47;
+    if (d.depth === 2) return radius * 0.67;
+    return radius * 0.97;
+  });
+
+const paths = g.selectAll('path')
+  .data(root.descendants().filter(d => d.depth > 0))
+  .enter().append('path')
+  .attr('d', arc)
+  .attr('fill', d => getColor(d))
+  .attr('stroke', '#f7f1e3')
+  .attr('stroke-width', 0.8);
+
+// Labels on macro ring
+g.selectAll('.macro-label')
+  .data(root.descendants().filter(d => d.depth === 1))
+  .enter().append('text')
+  .attr('class', 'macro-label')
+  .attr('transform', d => {
+    const angle = (d.x0 + d.x1) / 2;
+    const r = radius * 0.345;
+    const x = Math.sin(angle) * r;
+    const y = -Math.cos(angle) * r;
+    const rot = (angle * 180 / Math.PI) - 90;
+    return `translate(${x},${y}) rotate(${rot > 90 || rot < -90 ? rot + 180 : rot})`;
+  })
+  .attr('text-anchor', 'middle')
+  .attr('dominant-baseline', 'middle')
+  .attr('fill', d => d.data.pending ? '#9a9080' : 'white')
+  .attr('font-size', d => {
+    const span = d.x1 - d.x0;
+    return span > 0.25 ? '10px' : span > 0.12 ? '8px' : '0px';
+  })
+  .attr('font-family', "'JetBrains Mono', monospace")
+  .text(d => d.data.id);
+
+// ── INTERACTIVITY ─────────────────────────────────────────────────────────────
+const centerLabel = document.getElementById('centerLabel');
+const infoPanel = document.getElementById('infoPanel');
+
+function getLevelName(depth) {
+  if (depth === 1) return 'Macro — Level 1';
+  if (depth === 2) return 'Mid — Level 2';
+  if (depth === 3) return 'Micro — Level 3';
+  return '';
+}
+
+function totalCount(node) {
+  if (!node.children) return node.data.value || 0;
+  return node.children.reduce((s, c) => s + totalCount(c), 0);
+}
+
+function updateDisplay(d) {
+  const isPending = d.data.pending;
+  const count = totalCount(d);
+  const levelName = getLevelName(d.depth);
+
+  // Center label
+  centerLabel.innerHTML = `
+    <div class="cl-name">${d.data.name}</div>
+    ${isPending
+      ? `<div class="cl-level" style="margin-top:6px">pending</div>`
+      : `<div class="cl-count">${count.toLocaleString()}</div>
+         <div class="cl-level">${levelName}</div>`
+    }
+  `;
+
+  // Info panel
+  let childrenHtml = '';
+  if (d.children && d.children.length > 0 && !isPending) {
+    const label = d.depth === 1 ? 'Mid-level groups' : d.depth === 2 ? 'Micro entries' : '';
+    if (label) {
+      childrenHtml = `
+        <div class="ip-children">
+          <div class="ip-children-title">${label}</div>
+          ${d.children.slice(0, 12).map(c => {
+            const cc = totalCount(c);
+            return `<div class="ip-child">
+              <span>${c.data.name}</span>
+              <span class="ch-count">${c.data.pending ? '—' : cc.toLocaleString()}</span>
+            </div>`;
+          }).join('')}
+          ${d.children.length > 12 ? `<div class="ip-child" style="color:var(--warm-grey);font-style:italic">+${d.children.length - 12} more…</div>` : ''}
+        </div>`;
+    }
+  }
+
+  infoPanel.innerHTML = `
+    <div class="ip-eyebrow">${levelName || 'Classification Node'}</div>
+    <div class="ip-name">${d.data.name}</div>
+    ${d.data.code ? `<div class="ip-level">Code: ${d.data.code}</div>` : ''}
+    ${d.data.mid ? `<div class="ip-level">Group: ${d.data.mid}</div>` : ''}
+    ${isPending
+      ? `<div class="ip-pending">Documentation pending — structural placeholder</div>`
+      : `<div class="ip-count">${count.toLocaleString()} <span>items</span></div>`
+    }
+    ${childrenHtml}
+  `;
+}
+
+paths.on('mouseover', function(event, d) {
+  updateDisplay(d);
+  d3.select(this).attr('opacity', 0.78);
+}).on('mouseout', function() {
+  d3.select(this).attr('opacity', 1);
+  centerLabel.innerHTML = `<div class="cl-default">Hover a segment<br>to explore</div>`;
+  infoPanel.innerHTML = `<div class="ip-eyebrow">Selected Node</div><div class="ip-default">Click or hover any segment to see details about that classification level and its contents.</div>`;
+}).on('click', function(event, d) {
+  updateDisplay(d);
+});
+
+// Resize
+window.addEventListener('resize', () => location.reload());
+</script>
+</body>
+</html>
